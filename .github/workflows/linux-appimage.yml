@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'VK-Skin-Linux-1.12.3-AppImage-build.zip'
+      - '.github/workflows/linux-appimage.yml'
 
 permissions:
   contents: read
@@ -19,10 +20,48 @@ jobs:
         run: |
           unzip -q VK-Skin-Linux-1.12.3-AppImage-build.zip
           test -f VK-Skin-Linux-1.12.3/src-tauri/Cargo.toml
+      - name: Patch AppImage worker environment
+        working-directory: VK-Skin-Linux-1.12.3
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("src-tauri/src/service.rs")
+          s = p.read_text()
+          old = 'let mut child = Command::new("python3").arg(root.join("app.py"))'
+          new = '''let mut command = Command::new("/usr/bin/python3");
+                  // The worker is deliberately a system Python process, not bundled Python.
+                  command.arg("-E").env_remove("PYTHONHOME").env_remove("PYTHONPATH");
+                  if let Some(appdir) = std::env::var_os("APPDIR") {
+                      for key in ["LD_LIBRARY_PATH", "LD_PRELOAD", "GI_TYPELIB_PATH",
+                          "GTK_PATH", "GIO_MODULE_DIR", "GIO_EXTRA_MODULES",
+                          "GDK_PIXBUF_MODULE_FILE", "GSETTINGS_SCHEMA_DIR",
+                          "GST_PLUGIN_PATH", "GST_PLUGIN_PATH_1_0",
+                          "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_SYSTEM_PATH_1_0",
+                          "GST_PLUGIN_SCANNER", "GST_PLUGIN_SCANNER_1_0",
+                          "GST_REGISTRY", "GST_REGISTRY_1_0"] {
+                          command.env_remove(key);
+                      }
+                      for key in ["PATH", "XDG_DATA_DIRS"] {
+                          if let Some(value) = std::env::var_os(key) {
+                              let paths: Vec<_> = std::env::split_paths(&value)
+                                  .filter(|p| !p.starts_with(std::path::Path::new(&appdir)))
+                                  .collect();
+                              if paths.is_empty() {
+                                  command.env_remove(key);
+                              } else if let Ok(value) = std::env::join_paths(paths) {
+                                  command.env(key, value);
+                              }
+                          }
+                      }
+                  }
+                  let mut child = command.arg(root.join("app.py"))'''
+          assert s.count(old) == 1, "unexpected worker source"
+          p.write_text(s.replace(old, new))
+          PY
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf libfuse2t64 file python3 python3-gi zenity ffmpeg playerctl gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
+          sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf libfuse2t64 file xvfb xauth openbox xdotool python3 python3-gi zenity ffmpeg playerctl gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
           rustup toolchain install stable --profile minimal
           rustup default stable
       - uses: actions/setup-node@v4
@@ -53,9 +92,40 @@ jobs:
           file "$image" | grep -E 'ELF.*x86-64'
           test "$(od -An -tx1 -j8 -N3 "$image" | tr -d ' \n')" = 414902
           sha256sum "$image" > SHA256SUMS
+      - name: Launch packaged app and verify shutdown
+        working-directory: VK-Skin-Linux-1.12.3/dist
+        run: |
+          set -euo pipefail
+          timeout 150s xvfb-run -a bash -euo pipefail -c '
+            tmp=$(mktemp -d)
+            export XDG_DATA_HOME="$tmp/data" XDG_CONFIG_HOME="$tmp/config" XDG_CACHE_HOME="$tmp/cache"
+            mkdir -p "$tmp/music"
+            openbox >"$tmp/wm.log" 2>&1 &
+            wm=$!
+            APPIMAGE_EXTRACT_AND_RUN=1 PYTHONHOME=/nonexistent-appimage-python PYTHONPATH=/nonexistent-appimage-python ./VK-Skin-1.12.3-x86_64.AppImage --music-dir "$tmp/music" >"$tmp/app.log" 2>&1 &
+            pid=$!
+            cleanup() { kill "$pid" "$wm" 2>/dev/null || true; cat "$tmp/app.log"; rm -rf "$tmp"; }
+            trap cleanup EXIT
+            window=""
+            for i in $(seq 1 90); do
+              kill -0 "$pid"
+              window=$(xdotool search --onlyvisible --name "VK Skin 1.12.3" 2>/dev/null | sed -n "1p" || true)
+              if test -n "$window"; then break; fi
+              sleep 1
+            done
+            test -n "$window"
+            sleep 3
+            kill -0 "$pid"
+            xdotool windowactivate --sync "$window" key alt+F4
+            for i in $(seq 1 15); do
+              if ! kill -0 "$pid" 2>/dev/null; then wait "$pid"; exit 0; fi
+              sleep 1
+            done
+            exit 1
+          '
       - uses: actions/upload-artifact@v4
         with:
-          name: VK-Skin-1.12.3-linux-x86_64
+          name: VK-Skin-1.12.3-r2-linux-x86_64
           path: |
             VK-Skin-Linux-1.12.3/dist/*.AppImage
             VK-Skin-Linux-1.12.3/dist/SHA256SUMS
