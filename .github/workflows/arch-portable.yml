@@ -8,6 +8,7 @@ on:
       - 'ci/patch-1.12.4.py'
       - 'ci/patch-1.12.5.py'
       - 'ci/patch-1.12.6.py'
+      - 'ci/patch-1.12.7.py'
       - 'ci/smoke-arch.sh'
 
 permissions:
@@ -39,6 +40,7 @@ jobs:
           python3 ../ci/patch-1.12.4.py
           python3 ../ci/patch-1.12.5.py
           python3 ../ci/patch-1.12.6.py
+          python3 ../ci/patch-1.12.7.py
       - name: Run regression tests
         working-directory: VK-Skin-Linux-1.12.3
         run: |
@@ -53,7 +55,7 @@ jobs:
         working-directory: VK-Skin-Linux-1.12.3/dist
         run: |
           set -euo pipefail
-          cd VK-Skin-1.12.6-portable
+          cd VK-Skin-1.12.7-portable
           test -x vk-skin
           test -f worker/app.py
           test -f worker/web/index.html
@@ -63,17 +65,17 @@ jobs:
           sha256sum vk-skin
       - name: Native GUI and local audio smoke test
         run: |
-          sed 's/VK Skin 1\.12\.4/VK Skin 1.12.6/g' ci/smoke-arch.sh > /tmp/smoke-126.sh
-          bash /tmp/smoke-126.sh VK-Skin-Linux-1.12.3/dist/VK-Skin-1.12.6-portable
+          sed 's/VK Skin 1\.12\.4/VK Skin 1.12.7/g' ci/smoke-arch.sh > /tmp/smoke-127.sh
+          bash /tmp/smoke-127.sh VK-Skin-Linux-1.12.3/dist/VK-Skin-1.12.7-portable
       - name: Package verified portable build
         working-directory: VK-Skin-Linux-1.12.3/dist
         run: |
-          tar -czf VK-Skin-1.12.6-Arch-x86_64.tar.gz VK-Skin-1.12.6-portable
-          sha256sum VK-Skin-1.12.6-Arch-x86_64.tar.gz > SHA256SUMS
+          tar -czf VK-Skin-1.12.7-Arch-x86_64.tar.gz VK-Skin-1.12.7-portable
+          sha256sum VK-Skin-1.12.7-Arch-x86_64.tar.gz > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: VK-Skin-1.12.6-Arch-x86_64
+          name: VK-Skin-1.12.7-Arch-x86_64
           path: |
-            VK-Skin-Linux-1.12.3/dist/VK-Skin-1.12.6-Arch-x86_64.tar.gz
+            VK-Skin-Linux-1.12.3/dist/VK-Skin-1.12.7-Arch-x86_64.tar.gz
             VK-Skin-Linux-1.12.3/dist/SHA256SUMS
           if-no-files-found: error
