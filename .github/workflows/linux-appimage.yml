@@ -1,0 +1,62 @@
+name: Linux AppImage
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'VK-Skin-Linux-1.12.3-AppImage-build.zip'
+
+permissions:
+  contents: read
+
+jobs:
+  appimage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract project
+        run: |
+          unzip -q VK-Skin-Linux-1.12.3-AppImage-build.zip
+          test -f VK-Skin-Linux-1.12.3/src-tauri/Cargo.toml
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf libfuse2t64 file python3 python3-gi zenity ffmpeg playerctl gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-tauri
+            VK-Skin-Linux-1.12.3/src-tauri/target
+          key: ${{ runner.os }}-tauri-${{ hashFiles('VK-Skin-Linux-1.12.3-AppImage-build.zip') }}
+      - name: Tests
+        working-directory: VK-Skin-Linux-1.12.3
+        run: |
+          python3 -m unittest discover -s tests -p 'test_*.py'
+          node --test tests/test_*.js
+          cargo test --manifest-path src-tauri/Cargo.toml
+      - name: Build AppImage
+        working-directory: VK-Skin-Linux-1.12.3
+        run: bash build-appimage.sh
+      - name: Verify package
+        working-directory: VK-Skin-Linux-1.12.3/dist
+        run: |
+          image=VK-Skin-1.12.3-x86_64.AppImage
+          test -x "$image"
+          file "$image" | grep -E 'ELF.*x86-64'
+          test "$(od -An -tx1 -j8 -N3 "$image" | tr -d ' \n')" = 414902
+          sha256sum "$image" > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VK-Skin-1.12.3-linux-x86_64
+          path: |
+            VK-Skin-Linux-1.12.3/dist/*.AppImage
+            VK-Skin-Linux-1.12.3/dist/SHA256SUMS
+          if-no-files-found: error
